@@ -256,7 +256,7 @@ function nightPhase(){
  phase="night";render();$("chatControls").classList.add("hidden");$("actionTitle").textContent="夜の行動";
  $("status").textContent="夜になりました。役職の能力と人狼の襲撃が行われます。";$("actionButtons").innerHTML="";$("actionArea").innerHTML="";
  const r=ps[0].role;
- if(r==="wolf"){nightSelect("襲撃する相手を選んでください。",alive().filter(p=>factions[p.role]!=="wolf"),"nightTarget");nightButton("襲撃を決定",doNight)}
+ if(r==="wolf"){nightSelect("襲撃する相手を選んでください。",alive().filter(p=>factions[p.role]!=="人狼陣営"),"nightTarget");nightButton("襲撃を決定",doNight)}
  else if(r==="seer"){nightSelect("占う相手を選んでください。",others(),"nightTarget");nightButton("占う",doNight)}
  else if(r==="knight"){nightSelect("守る相手を選んでください。",others(),"nightTarget");nightButton("護衛する",doNight)}
  else if(r==="exorcist"){nightSelect("祓う相手を選んでください。",others(),"nightTarget");nightButton("悪魔祓いを行う",doNight)}
