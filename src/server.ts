@@ -149,6 +149,7 @@ function buildPrompt(input: CpuRequest): string {
     "",
     `行動: ${input.action}`,
     `日数: ${input.day}`,
+    `現在のフェーズ／夜の能力: ${input.phase || "通常"}`,
     `あなた: ${input.player.name}（${input.player.role}／${input.player.faction}）`,
     `人狼陣営の仲間として知っている人: ${input.allies.join("、") || "なし／不明"}`,
     `あなた専用の情報: ${input.privateInfo.join(" / ") || "なし"}`,
