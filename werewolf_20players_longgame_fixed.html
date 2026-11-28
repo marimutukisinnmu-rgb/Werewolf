@@ -142,11 +142,14 @@ function beginDay(){
    const x=Number(a.value),y=Number(b.value);if(x===y){sys("別々の2人を選んでください。");return}
    lovers=[x,y];sys(ps[x].name+"と"+ps[y].name+"が恋人になった。");render();$("loverInfo").textContent=lovers.includes(0)?"あなたの恋人："+ps[lovers.find(id=>id!==0)].name:"恋人たちが誕生した。";
    $("actionTitle").textContent="昼の会議";$("actionArea").innerHTML="<p>恋人を選びました。会議を始めよう。</p>";$("actionButtons").innerHTML="";
-   $("chatControls").classList.remove("hidden");discussionRound=0;cpuDiscussion();addDiscussionButton();
+   $("chatControls").classList.remove("hidden");discussionRound=0;
+   $("actionButtons").innerHTML="<p class='small'>CPUがそれぞれの視点で発言を考えています…</p>";
+   void cpuDiscussion().then(addDiscussionButton);
   };$("actionButtons").appendChild(choose);return;
  }
  if(lastNightMessage){sys("【翌朝】"+lastNightMessage);lastNightMessage=""}
- cpuDiscussion();addDiscussionButton();
+ $("actionButtons").innerHTML="<p class='small'>CPUがそれぞれの視点で発言を考えています…</p>";
+ void cpuDiscussion().then(addDiscussionButton);
 }
 async function cpuDiscussion(){
  const pool=others().sort(()=>Math.random()-.5).slice(0,6);
@@ -157,10 +160,12 @@ function addDiscussionButton(){
  const b=document.createElement("button");
  if(discussionRound<2){
   b.textContent="議論を続ける（"+(2-discussionRound)+"回）";
-  b.onclick=()=>{
+  b.onclick=async()=>{
+   b.disabled=true;
    discussionRound++;
    sys("【会議・"+(discussionRound+1)+"巡目】さらに意見を聞こう。");
-   cpuDiscussion();
+   $("actionButtons").innerHTML="<p class='small'>CPUが発言を考えています…</p>";
+   await cpuDiscussion();
    addDiscussionButton();
   };
  }else{
@@ -267,6 +272,8 @@ async function chooseCpuNightTarget(player,ability,targets){
  return selected?selected.id:pick(targets).id;
 }
 async function doNight(){
+ const actionButton=$("actionButtons").querySelector("button");
+ if(actionButton){actionButton.disabled=true;actionButton.textContent="AIが夜の行動を考えています…";}
  const r=ps[0].role,chosen=$("nightTarget")?Number($("nightTarget").value):-1;
  const wolves=alive().filter(p=>p.role==="wolf");
  let wolfTarget=-1,guard=-1,exorcised=-1;
