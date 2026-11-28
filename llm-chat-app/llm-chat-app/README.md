@@ -1,3 +1,7 @@
+> **Werewolfリポジトリ内での位置づけ**  
+> このディレクトリは人狼ゲーム本体ではなく、AIチャット・Workers AI・Agents SDK・Durable Objectsの設計と実装を参照するためのサンプルです。  
+> 起動するとLLM Chat Appが動きます。人狼ゲームは起動しません。リポジトリ全体の説明は [Werewolf README](../../README.md) を参照してください。
+
 # LLM Chat App
 
 Cloudflare Workers AI と Agents SDK で動く、日本語のストリーミングチャットアプリです。
