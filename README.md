@@ -1,63 +1,55 @@
 # Werewolf
 
-AIとプレイヤーが参加する人狼ゲームの開発リポジトリです。
+20人村の人狼ゲームです。プレイヤー1人とCPU19人で遊べます。CPUはCloudflare Workers AIを使って、個別の視点から会議・投票・夜の能力行動を判断します。
 
-## 開発状況
+## 必要な環境
 
-現在の `main` ブランチには、**人狼ゲーム本体はまだ含まれていません**。
-リポジトリ内の `llm-chat-app/llm-chat-app/` は、今後のAIプレイヤーや会話処理を実装するときのために置いている **設計・実装参考用のサンプル** です。
+- Node.js 20以上
+- npm
+- Cloudflareアカウント（Workers AIを使う場合）
 
-そのため、現時点でリポジトリのルートから `npm install` / `npm run dev` を実行しても、人狼ゲームは起動しません。
+## ローカル開発
 
-## AI実装の参考サンプルを起動する
-
-必要なもの:
-
-- Node.js / npm
-- Cloudflare アカウント
-- Wrangler のログイン
-
-PowerShell またはターミナルで実行します。
+PowerShellでリポジトリのルートを開き、次を実行します。
 
 ```powershell
-git clone https://github.com/marimutukisinnmu-rgb/Werewolf.git
-cd Werewolf/llm-chat-app/llm-chat-app
 npm install
 npx wrangler login
 npm run dev
 ```
 
-これは **LLM Chat App** を起動する手順です。人狼ゲームではありません。
-Workers AI を利用するため、Cloudflare 側の利用枠・料金が適用されます。
+表示されたローカルURLをブラウザーで開くとゲームが起動します。Workers AIのbindingはリモート実行に設定しているため、Cloudflareへのログインが必要です。APIキーをHTMLへ埋め込む必要はありません。
 
-## 参考実装
-
-`llm-chat-app/llm-chat-app/` には、次の構成を使ったチャットアプリがあります。
-
-- React 19 / Vite
-- Cloudflare Workers
-- Workers AI
-- Agents SDK
-- SQLite-backed Durable Objects
-
-人狼ゲームへの応用を検討する際は、特に次の設計を参考にします。
-
-- Durable Objects によるルーム単位の状態管理
-- Workers AI によるAIの推理・発言生成
-- WebSocketを使ったリアルタイム同期への発展
-- ゲームの公開情報と、各プレイヤーだけが知る秘密情報の分離
-
-参考サンプルの詳しい説明は [LLM Chat App README](llm-chat-app/llm-chat-app/README.md) を参照してください。
-
-## プレイヤー向け起動方法について
-
-ゲーム本体を追加したら、利用者がリポジトリのルートで次のように実行できる構成に整える予定です。
+## ビルド・デプロイ
 
 ```powershell
-git clone https://github.com/marimutukisinnmu-rgb/Werewolf.git
-cd Werewolf
-npm install
-npm run dev
+npm run build
+npm run deploy
 ```
 
-ゲーム本体の導入に必要な環境変数や設定ができた場合は、このREADMEに追記します。
+## AIの仕組み
+
+- モデル: `@cf/zai-org/glm-4.7-flash`
+- AI呼び出し: Cloudflare Workerのサーバー側からWorkers AI bindingを利用
+- CPUの会議発言、投票、夜の能力判断をAIが個別に生成
+- CPUごとに役職・陣営・仲間・本人だけの情報・判断メモを分けて送信
+- 他の生存者の非公開役職は、そのCPUに見えないようにする
+- AIに接続できない場合は、ゲームが止まらないよう簡易ロジックへフォールバック
+
+Workers AIの呼び出しはCloudflareアカウントの利用枠・料金の対象です。実際の利用条件はCloudflare側の表示を確認してください。
+
+## ファイル構成
+
+| ファイル | 役割 |
+| --- | --- |
+| `werewolf_20players_longgame_fixed.html` | 20人村のゲーム画面と進行 |
+| `src/server.ts` | AI API、入力検証、モデル応答の検証 |
+| `wrangler.jsonc` | Workers AI bindingと静的アセット設定 |
+| `vite.config.ts` | Vite / Cloudflare Vite Plugin |
+| `index.html` | ルートURLからゲーム画面への入口 |
+
+## AI設計サンプル
+
+`llm-chat-app/llm-chat-app/` は、Workers AI・Agents SDK・Durable Objectsを使ったチャットアプリの設計参考用サンプルです。現在のゲームAIは、ゲームの各行動を個別に処理するWorker APIとして実装しています。
+
+詳しい参考実装は [LLM Chat App README](llm-chat-app/llm-chat-app/README.md) を参照してください。
