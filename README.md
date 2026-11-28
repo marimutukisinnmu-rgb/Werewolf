@@ -42,7 +42,7 @@ Workers AIの呼び出しはCloudflareアカウントの利用枠・料金の対
 
 | ファイル | 役割 |
 | --- | --- |
-| `werewolf_20players_longgame_fixed.html` | 20人村のゲーム画面と進行 |
+| `public/werewolf_20players_longgame_fixed.html` | 20人村のゲーム画面と進行（配信用の静的ファイル） |
 | `src/server.ts` | AI API、入力検証、モデル応答の検証 |
 | `wrangler.jsonc` | Workers AI bindingと静的アセット設定 |
 | `vite.config.ts` | Vite / Cloudflare Vite Plugin |
