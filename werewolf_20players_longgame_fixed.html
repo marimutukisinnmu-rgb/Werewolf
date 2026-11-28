@@ -21,7 +21,7 @@ footer{text-align:center;color:#8390aa;font-size:12px;margin-top:22px}
 <body><main>
 <header><div>🐺 🦊 🐈‍⬛ 😇</div><h1>人狼ゲーム・20人村</h1><p>あなた＋CPU19人。会話して、推理して、生き残れ！</p></header>
 <section id="setup" class="panel">
-<h2>ゲーム開始</h2><p>20人の大人数村です。役職は開始時にランダム配布されます。全員に専用の立ち絵が表示されます。</p>
+<h2>ゲーム開始</h2><p>20人の大人数村です。役職は開始時にランダム配布されます。全員に専用の立ち絵が表示されます。</p><p class="small">CPUはWorkers AIで個別に推理・発言・投票・夜の能力判断を行います。AIサーバーに接続できない場合は簡易ロジックに切り替わります。</p>
 <p class="small">進行：昼の会議（3巡） → 投票 → 追放 → 夜の能力・襲撃 → 翌朝の発表 → 次の日の会議</p>
 <div class="rules">
 <div class="rule"><b>人狼陣営</b><br>人狼4・悪魔1。人狼は夜に襲撃先を選ぶ。悪魔は人狼陣営で、人狼を知っている。</div>
@@ -57,12 +57,52 @@ const names=["あなた","アオイ","レン","ミナ","ソラ","ユウ","ハル
 const $=id=>document.getElementById(id);
 let ps=[],day=1,phase="setup",catGodUsed=false,angelFirstVote=true,gameOver=false,known={},voteCount=0,lastNightMessage="",talked=new Set(),lovers=[],catGodInherited=false,discussionRound=0;
 const alive=()=>ps.filter(p=>p.alive), others=()=>ps.filter(p=>p.alive&&p.id!==0), pick=a=>a[Math.floor(Math.random()*a.length)];
+let aiEnabled=true,aiFallbackNotified=false;
+async function mapLimited(items,limit,fn){
+ const results=new Array(items.length);let cursor=0;
+ const workers=Array.from({length:Math.min(limit,items.length)},async()=>{
+  while(cursor<items.length){const i=cursor++;results[i]=await fn(items[i],i);}
+ });
+ await Promise.all(workers);return results;
+}
+function noteAiFallback(){
+ aiEnabled=false;
+ if(!aiFallbackNotified){aiFallbackNotified=true;sys("AIサーバーに接続できないため、CPUは従来の簡易ロジックで動作します。Cloudflare Worker上で起動してください。");}
+}
+async function askCpuAI(action,player,targets=[],purpose=""){
+ if(!aiEnabled)return null;
+ const allies=(player.role==="wolf"||player.role==="demon")
+  ?ps.filter(q=>q.id!==player.id&&(q.role==="wolf"||q.role==="demon")).map(q=>q.name)
+  :[];
+ const allowedRoles=new Set([player.id,...((player.role==="wolf"||player.role==="demon")?ps.filter(q=>q.role==="wolf"||q.role==="demon").map(q=>q.id):[])]);
+ const players=ps.map(q=>({
+  id:q.id,name:q.name,alive:q.alive,
+  role:(!q.alive||allowedRoles.has(q.id))?roleNames[q.role]:null
+ }));
+ const publicLog=Array.from($("log").querySelectorAll("p")).slice(-18).map(p=>p.textContent||"").map(s=>s.slice(0,220));
+ try{
+  const response=await fetch("/api/ai-action",{
+   method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({
+    action,day,phase:purpose||phase,
+    player:{id:player.id,name:player.name,role:roleNames[player.role],faction:factions[player.role]},
+    allies,privateInfo:(player.privateInfo||[]).slice(-12),
+    memory:(player.memory||[]).slice(-8),players,
+    targets:targets.map(q=>({id:q.id,name:q.name})),publicLog
+   })
+  });
+  if(!response.ok)throw new Error("AI endpoint returned "+response.status);
+  const result=await response.json();
+  if(typeof result.note==="string"&&result.note){player.memory=player.memory||[];player.memory.push(result.note.slice(0,180));player.memory=player.memory.slice(-8);}
+  return result;
+ }catch(error){noteAiFallback();return null;}
+}
 function log(msg,cls=""){let p=document.createElement("p");p.textContent=msg;if(cls)p.className=cls;$("log").appendChild(p);$("log").scrollTop=$("log").scrollHeight;}
 function sys(msg){log("◆ "+msg,"systemline")}
 function start(){
  let roles=["wolf","wolf","wolf","wolf","demon","seer","knight","cat","catgod","fox","九尾","exorcist","angel","villager","villager","villager","villager","villager","villager","villager"];
  for(let i=roles.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[roles[i],roles[j]]=[roles[j],roles[i]]}
- ps=names.map((name,id)=>({id,name,role:roles[id],alive:true,known:{},suspicion:Math.random()*.18}));
+ ps=names.map((name,id)=>({id,name,role:roles[id],alive:true,known:{},suspicion:Math.random()*.18,privateInfo:[],memory:[]}));
  lovers=[];catGodInherited=false;catGodUsed=false;
  const cupid=ps.find(p=>p.role==="angel");
  if(cupid&&cupid.id!==0){let choices=ps.filter(p=>p.id!==cupid.id).sort(()=>Math.random()-.5).slice(0,2);lovers=choices.map(p=>p.id);sys("天使が2人を恋人に選んだ。");}
@@ -108,9 +148,9 @@ function beginDay(){
  if(lastNightMessage){sys("【翌朝】"+lastNightMessage);lastNightMessage=""}
  cpuDiscussion();addDiscussionButton();
 }
-function cpuDiscussion(){
+async function cpuDiscussion(){
  const pool=others().sort(()=>Math.random()-.5).slice(0,6);
- pool.forEach(p=>cpuTalk(p));
+ await mapLimited(pool,3,p=>cpuTalk(p));
 }
 function addDiscussionButton(){
  $("actionButtons").innerHTML="";
@@ -129,7 +169,11 @@ function addDiscussionButton(){
  }
  $("actionButtons").appendChild(b);
 }
-function cpuTalk(p){
+async function cpuTalk(p){
+ const ai=await askCpuAI("talk",p);
+ if(ai&&typeof ai.text==="string"&&ai.text.trim()){
+  log(p.name+"：「"+ai.text.trim().slice(0,100)+"」","chatline");return;
+ }
  const susp=others().filter(q=>q.id!==p.id).sort((a,b)=>b.suspicion-a.suspicion)[0];
  let lines;
  if(p.role==="wolf"||p.role==="demon")lines=["まだ決めつけるのは早いと思う。","発言を見てから投票先を決めたい。","みんな、怪しいと思う人はいる？"];
@@ -140,14 +184,10 @@ function cpuTalk(p){
 function sendChat(e){
  if(e)e.preventDefault();
  if(phase!=="day"||gameOver){sys("チャットできるのは昼の会議中だけです。");return;}
- const input=$("chatInput");
- const v=input.value.trim();
- if(!v)return;
- log("あなた：「"+v+"」","chatline");
- input.value="";
+ const input=$("chatInput"),v=input.value.trim();if(!v)return;
+ log("あなた：「"+v+"」","chatline");input.value="";
  const responders=others().sort(()=>Math.random()-.5).slice(0,2);
- const replies=["なるほど。その理由をもう少し聞きたい。","その意見は参考になるね。","私はまだ判断できないけど、覚えておくよ。","たしかに、その人の発言も確認したい。"];
- responders.forEach(p=>log(p.name+"：「"+pick(replies)+"」","chatline"));
+ void mapLimited(responders,2,p=>cpuTalk(p));
  input.focus();
 }
 function beginVote(){
@@ -155,13 +195,26 @@ function beginVote(){
  let s=document.createElement("select");s.id="voteTarget";others().forEach(p=>{let o=document.createElement("option");o.value=p.id;o.textContent=p.name;s.appendChild(o)});$("actionArea").appendChild(s);
  $("actionButtons").innerHTML="";let b=document.createElement("button");b.textContent="投票する";b.onclick=resolveVote;$("actionButtons").appendChild(b);
 }
-function resolveVote(){
- let target=Number($("voteTarget").value),votes={};alive().forEach(p=>votes[p.id]=0);votes[target]++;
- alive().filter(p=>p.id!==0).forEach(p=>{
-  let cs=alive().filter(q=>q.id!==p.id);let weights=cs.map(q=>{let w=1+q.suspicion*2;if(factions[q.role]==="人狼陣営")w+=p.role==="wolf"||p.role==="demon"?-0.8:1.2;if(p.role==="wolf"||p.role==="demon")if(factions[q.role]==="人狼陣営")w=.01;return Math.max(.05,w)});
-  let r=Math.random()*weights.reduce((a,b)=>a+b,0),chosen=cs[0];for(let i=0;i<cs.length;i++){r-=weights[i];if(r<=0){chosen=cs[i];break}}votes[chosen.id]++;
+function fallbackVoteTarget(p,choices){
+ const weights=choices.map(q=>{let w=1+q.suspicion*2;if(factions[q.role]==="人狼陣営")w+=p.role==="wolf"||p.role==="demon"?-0.8:1.2;if(p.role==="wolf"||p.role==="demon")if(factions[q.role]==="人狼陣営")w=.01;return Math.max(.05,w)});
+ let r=Math.random()*weights.reduce((a,b)=>a+b,0),chosen=choices[0];
+ for(let i=0;i<choices.length;i++){r-=weights[i];if(r<=0){chosen=choices[i];break}}
+ return chosen;
+}
+async function resolveVote(){
+ const target=Number($("voteTarget").value),votes={};alive().forEach(p=>votes[p.id]=0);votes[target]++;
+ const button=$("actionButtons").querySelector("button");if(button){button.disabled=true;button.textContent="CPUが投票先を考えています…";}
+ sys("CPUたちが、それぞれの役職と情報をもとに投票先を決めています。");
+ const voters=alive().filter(p=>p.id!==0);
+ await mapLimited(voters,3,async p=>{
+  const choices=alive().filter(q=>q.id!==p.id);
+  const decision=await askCpuAI("vote",p,choices,"vote");
+  const chosen=decision&&Number.isInteger(Number(decision.targetId))
+   ?choices.find(q=>q.id===Number(decision.targetId)):null;
+  const fallback=chosen||fallbackVoteTarget(p,choices);
+  votes[fallback.id]++;
  });
- let max=Math.max(...Object.values(votes)),top=Object.keys(votes).filter(k=>votes[k]===max).map(Number);
+ const max=Math.max(...Object.values(votes)),top=Object.keys(votes).filter(k=>votes[k]===max).map(Number);
  sys("投票結果："+alive().map(p=>p.name+" "+votes[p.id]+"票").join("／"));
  sys("昼の処刑を行います……");
  if(top.length===1){
@@ -207,24 +260,60 @@ function nightPhase(){
 }
 function nightSelect(t,list,id){$("actionArea").innerHTML="<p>"+t+"</p>";let s=document.createElement("select");s.id=id;list.forEach(p=>{let o=document.createElement("option");o.value=p.id;o.textContent=p.name;s.appendChild(o)});$("actionArea").appendChild(s)}
 function nightButton(t,fn){let b=document.createElement("button");b.textContent=t;b.onclick=fn;$("actionButtons").appendChild(b)}
-function doNight(){
- let r=ps[0].role,chosen=$("nightTarget")?Number($("nightTarget").value):-1;
- let wolves=alive().filter(p=>p.role==="wolf"), wolfTarget=-1,guard=-1,exorcised=-1,revived=-1;
- if(r==="wolf")wolfTarget=chosen;else if(wolves.length)wolfTarget=pick(alive().filter(p=>factions[p.role]!=="wolf")).id;
- let knight=alive().find(p=>p.role==="knight");
- if(r==="knight")guard=chosen;else if(knight)guard=pick(alive().filter(p=>p.id!==knight.id)).id;
- if(r==="seer"){let t=ps[chosen];let result=factions[t.role]==="wolf"||factions[t.role]==="妖狐陣営"?"怪しい陣営（人狼または妖狐）":"人狼・妖狐陣営ではない";known[chosen]="占い："+result;sys("占い結果："+t.name+"は「"+result+"」");}
- else {let seer=alive().find(p=>p.role==="seer"&&p.id!==0);if(seer){let t=pick(alive().filter(p=>p.id!==seer.id));t.suspicion+=factions[t.role]==="wolf"?.35:0;}}
- if(r==="exorcist")exorcised=chosen;else {let ex=alive().find(p=>p.role==="exorcist"&&p.id!==0);if(ex&&Math.random()<0.55)exorcised=pick(others().filter(p=>p.id!==ex.id)).id;}
+async function chooseCpuNightTarget(player,ability,targets){
+ if(!targets.length)return -1;
+ const decision=await askCpuAI("night",player,targets,ability);
+ const selected=decision&&targets.find(q=>q.id===Number(decision.targetId));
+ return selected?selected.id:pick(targets).id;
+}
+async function doNight(){
+ const r=ps[0].role,chosen=$("nightTarget")?Number($("nightTarget").value):-1;
+ const wolves=alive().filter(p=>p.role==="wolf");
+ let wolfTarget=-1,guard=-1,exorcised=-1;
+ const victims=alive().filter(p=>factions[p.role]!=="人狼陣営");
+ if(r==="wolf")wolfTarget=chosen;
+ else if(wolves.length){
+  const decisions=await mapLimited(wolves,2,p=>chooseCpuNightTarget(p,"wolf attack",victims));
+  const counts=new Map();decisions.filter(id=>id>=0).forEach(id=>counts.set(id,(counts.get(id)||0)+1));
+  if(counts.size){const max=Math.max(...counts.values());const tied=[...counts].filter(([,n])=>n===max).map(([id])=>id);wolfTarget=pick(tied);}
+  else if(victims.length)wolfTarget=pick(victims).id;
+ }
+ const knight=alive().find(p=>p.role==="knight");
+ if(knight){
+  if(knight.id===0)guard=chosen;
+  else guard=await chooseCpuNightTarget(knight,"protect",alive().filter(p=>p.id!==knight.id));
+ }
+ const seer=alive().find(p=>p.role==="seer");
+ if(r==="seer"){
+  const t=ps[chosen];const result=factions[t.role]==="人狼陣営"||factions[t.role]==="妖狐陣営"?"怪しい陣営（人狼または妖狐）":"人狼・妖狐陣営ではない";
+  known[chosen]="占い："+result;sys("占い結果："+t.name+"は「"+result+"」");
+ }else if(seer){
+  const targetId=await chooseCpuNightTarget(seer,"inspect",alive().filter(p=>p.id!==seer.id));
+  if(targetId>=0){
+   const target=ps[targetId],isEnemy=factions[target.role]==="人狼陣営"||factions[target.role]==="妖狐陣営";
+   const result=isEnemy?"怪しい陣営（人狼または妖狐）":"人狼・妖狐陣営ではない";
+   seer.privateInfo.push(day+"日目の占い："+target.name+"は"+result);
+   target.suspicion+=isEnemy?.35:0;
+  }
+ }
+ const exorcist=alive().find(p=>p.role==="exorcist");
+ if(exorcist){
+  if(exorcist.id===0)exorcised=chosen;
+  else exorcised=await chooseCpuNightTarget(exorcist,"exorcise",alive().filter(p=>p.id!==exorcist.id));
+ }
  /* 猫神は猫又脱落時に能力を引き継ぐ受動能力 */
- let msgs=[];
- 
- if(exorcised>=0&&ps[exorcised].alive){let t=ps[exorcised];if(factions[t.role]==="wolf"||factions[t.role]==="妖狐陣営"){eliminate(t.id,"悪魔祓いで祓われた");msgs.push("悪魔祓い成功！ "+t.name+"を祓った。")}else if(r==="exorcist"){msgs.push("祓いの対象は邪悪な陣営ではなかった。")}}
+ const msgs=[];
+ if(exorcised>=0&&ps[exorcised].alive){
+  const t=ps[exorcised];
+  if(factions[t.role]==="人狼陣営"||factions[t.role]==="妖狐陣営"){
+   eliminate(t.id,"悪魔祓いで祓われた");msgs.push("悪魔祓い成功！ "+t.name+"を祓った。");
+  }else if(r==="exorcist")msgs.push("祓いの対象は邪悪な陣営ではなかった。");
+ }
  if(wolfTarget>=0&&ps[wolfTarget].alive){
-  let t=ps[wolfTarget];
+  const t=ps[wolfTarget];
   if(factions[t.role]==="妖狐陣営")msgs.push("人狼の襲撃は妖狐に通用しなかった！");
   else if(wolfTarget===guard)msgs.push("騎士が襲撃を防いだ！");
-  else {eliminate(t.id,"夜に人狼に襲撃された");}
+  else eliminate(t.id,"夜に人狼に襲撃された");
  }
  lastNightMessage=msgs.length?msgs.join(" "):"昨夜は大きな事件はなかった。";
  sys("夜が明ける……");
