@@ -65,9 +65,25 @@ async function mapLimited(items,limit,fn){
  });
  await Promise.all(workers);return results;
 }
-function noteAiFallback(){
+function noteAiFallback(reason="詳細不明"){
  aiEnabled=false;
- if(!aiFallbackNotified){aiFallbackNotified=true;sys("AIサーバーに接続できないため、CPUは従来の簡易ロジックで動作します。Cloudflare Worker上で起動してください。");}
+ if(!aiFallbackNotified){
+  aiFallbackNotified=true;
+  sys("AI処理に失敗したため、CPUは簡易ロジックに切り替わりました。原因："+String(reason).slice(0,220));
+  console.warn("[Werewolf AI]",reason);
+ }
+}
+async function checkAiHealth(){
+ try{
+  const response=await fetch("/api/health",{cache:"no-store"});
+  const result=await response.json();
+  if(!response.ok||!result.ok)throw new Error(result.error||("HTTP "+response.status));
+  sys("AI接続診断：Worker OK／Workers AI binding "+(result.aiBindingAvailable?"検出":"未検出")+"／"+result.model);
+ }catch(error){
+  const detail=error instanceof Error?error.message:String(error);
+  sys("AI接続診断に失敗：/api/health に接続できません。Vite＋Cloudflare Worker経由で開いているか確認してください。詳細："+detail.slice(0,160));
+  console.warn("[Werewolf AI health]",error);
+ }
 }
 async function askCpuAI(action,player,targets=[],purpose=""){
  if(!aiEnabled)return null;
@@ -91,11 +107,14 @@ async function askCpuAI(action,player,targets=[],purpose=""){
     targets:targets.map(q=>({id:q.id,name:q.name})),publicLog
    })
   });
-  if(!response.ok)throw new Error("AI endpoint returned "+response.status);
-  const result=await response.json();
+  const result=await response.json().catch(()=>({error:"WorkerからJSON以外の応答が返りました。"}));
+  if(!response.ok)throw new Error("HTTP "+response.status+"："+(result.error||"AI endpoint error")+(result.detail?" / "+result.detail:""));
   if(typeof result.note==="string"&&result.note){player.memory=player.memory||[];player.memory.push(result.note.slice(0,180));player.memory=player.memory.slice(-8);}
   return result;
- }catch(error){noteAiFallback();return null;}
+ }catch(error){
+  const detail=error instanceof Error?error.message:String(error);
+  noteAiFallback(detail);return null;
+ }
 }
 function log(msg,cls=""){let p=document.createElement("p");p.textContent=msg;if(cls)p.className=cls;$("log").appendChild(p);$("log").scrollTop=$("log").scrollHeight;}
 function sys(msg){log("◆ "+msg,"systemline")}
@@ -107,6 +126,7 @@ function start(){
  const cupid=ps.find(p=>p.role==="angel");
  if(cupid&&cupid.id!==0){let choices=ps.filter(p=>p.id!==cupid.id).sort(()=>Math.random()-.5).slice(0,2);lovers=choices.map(p=>p.id);sys("天使が2人を恋人に選んだ。");}
  $("setup").classList.add("hidden");$("game").classList.remove("hidden");$("log").innerHTML="";
+ void checkAiHealth();
  $("myRole").textContent=roleNames[ps[0].role];$("faction").textContent="／"+factions[ps[0].role];$("roleHint").textContent=hint(ps[0].role);$("loverInfo").textContent="";
  if(ps[0].role==="wolf"||ps[0].role==="demon"){let team=ps.filter(p=>p.role==="wolf"||p.role==="demon").filter(p=>p.id!==0).map(p=>p.name);sys("あなたの人狼陣営の仲間："+team.join("、"));}
  sys("20人村が始まった。昼の会議で怪しい人を探そう。");render();beginDay();
