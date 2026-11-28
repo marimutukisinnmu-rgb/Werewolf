@@ -185,7 +185,18 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
 
+    if (url.pathname === "/api/health") {
+      if (request.method !== "GET") return json({ error: "GET only" }, 405);
+      return json({
+        ok: true,
+        service: "werewolf-ai",
+        model: env.MODEL || MODEL_FALLBACK,
+        aiBindingAvailable: typeof env.AI?.run === "function",
+      });
+    }
+
     if (url.pathname !== "/api/ai-action") {
+      if (url.pathname.startsWith("/api/")) return json({ error: "API route not found" }, 404);
       return env.ASSETS.fetch(request);
     }
 
@@ -225,7 +236,12 @@ export default {
 
       const rawText = extractModelText(result);
       const decision = parseDecision(rawText);
-      if (!decision) return json({ error: "Model returned invalid JSON" }, 502);
+      if (!decision) {
+        return json({
+          error: "Model returned invalid JSON",
+          detail: cleanText(rawText, 180) || "Empty model response",
+        }, 502);
+      }
 
       const text = cleanText(decision.text, 100);
       const note = cleanText(decision.note, 180);
@@ -235,7 +251,10 @@ export default {
         const candidate = Number(decision.targetId);
         if (decision.targetId === null || decision.targetId === undefined || decision.targetId === "" ||
             !Number.isInteger(candidate) || !input.targets.some((target) => target.id === candidate)) {
-          return json({ error: "Model selected an unavailable target" }, 502);
+          return json({
+            error: "Model selected an unavailable target",
+            detail: `targetId=${cleanText(decision.targetId, 24)}`,
+          }, 502);
         }
         targetId = candidate;
       }
@@ -245,8 +264,12 @@ export default {
       }
 
       return json({ text, targetId, note });
-    } catch {
-      return json({ error: "Workers AI request failed" }, 502);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return json({
+        error: "Workers AI request failed",
+        detail: cleanText(detail, 240) || "Unknown Workers AI error",
+      }, 502);
     }
   },
 } satisfies ExportedHandler<Env>;
